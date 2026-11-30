@@ -631,14 +631,16 @@ public class EdnParser {
     int    pos   = start;
     int    len   = readLen;
     int    slash = -1;
+    int    h     = 0; // KeywordCache.hash, computed during the scan
     for (; pos < len; ++pos) {
       char ch = buf[pos];
       if (isBoundary(ch)) {
         readPos = pos;
-        return finalizeKeyword(buf, start, slash, pos);
+        return finalizeKeyword(buf, start, slash, pos, h);
       } else if (ch == '/' && slash == -1) {
         slash = pos;
       }
+      h = 31 * h + ch;
     }
     readPos = pos;
     return readKeywordComplex(buf, start, slash, pos);
@@ -679,10 +681,13 @@ public class EdnParser {
 
   // Cache hit: the interned Keyword without building Strings and a Symbol (KeywordCache). Miss: the full path.
   public Keyword finalizeKeyword(char[] buf, int start, int slash, int end) {
+    return finalizeKeyword(buf, start, slash, end, KeywordCache.hash(buf, start, end));
+  }
+
+  public Keyword finalizeKeyword(char[] buf, int start, int slash, int end, int h) {
     if (!keywordCache || end <= start) {
       return finalizeKeywordUncached(buf, start, slash, end); // cache off, or empty token (throws)
     }
-    int h = KeywordCache.hash(buf, start, end);
     Keyword kw = KeywordCache.get(h, buf, start, end);
     if (kw == null) {
       kw = finalizeKeywordUncached(buf, start, slash, end); // throws on invalid tokens, so they are never cached

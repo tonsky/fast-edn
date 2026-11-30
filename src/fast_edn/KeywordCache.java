@@ -48,17 +48,16 @@ final class KeywordCache {
   }
 
   /**
-   * Cheap hash of a non-empty token: length plus the first two, middle and last two chars. Constant cost per
-   * token; collisions are fine because a hit compares the whole token.
+   * Hash of the whole token (same formula as String.hashCode). EdnParser.readKeyword computes it while scanning
+   * for the token's end, so on the common path it costs almost nothing; this method is for tokens that span
+   * buffers. Every char counts, so keywords that differ in one char rarely share a set (e.g. :col-0123 and
+   * :col-0223). Collisions are still fine because a hit compares the whole token.
    */
   static int hash(char[] buf, int start, int end) {
-    int len = end - start;
-    int h = len;
-    h = 31 * h + buf[start];
-    h = 31 * h + buf[start + (len > 1 ? 1 : 0)];
-    h = 31 * h + buf[start + (len >> 1)];
-    h = 31 * h + buf[end - (len > 1 ? 2 : 1)];
-    h = 31 * h + buf[end - 1];
+    int h = 0;
+    for (int i = start; i < end; ++i) {
+      h = 31 * h + buf[i];
+    }
     return h;
   }
 

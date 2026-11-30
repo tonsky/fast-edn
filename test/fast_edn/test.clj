@@ -424,9 +424,16 @@
           (is (= kws res))
           (is (every? true? (map identical? kws res)))))))
 
-  (testing "same length, same first/middle/last chars (equal cheap hash, only positions 2 and 4 differ)"
-    (let [kws [:abXcYde :abZcWde :abXcWde :abZcYde :abXcYde :abZcWde]]
-      (is (= kws (edn/read-string (pr-str kws))))))
+  (testing "keywords sharing a hash (\"Aa\" and \"BB\" hash equally), more than fit in one set"
+    (let [kws [:AaAa :AaBB :BBAa :BBBB :ns/AaAa :ns/BBBB :AaAa :BBBB :AaBB :BBAa]]
+      (dotimes [_ 3]
+        (is (every? true? (map identical? kws (edn/read-string (pr-str kws))))))))
+
+  (testing "numbered keywords that differ only in the middle"
+    (let [kws (vec (for [i (range 400)] (keyword (format "col-%04d" i))))
+          s   (pr-str kws)]
+      (dotimes [_ 3]
+        (is (every? true? (map identical? kws (edn/read-string s)))))))
 
   (testing "keywords crossing buffer boundaries"
     (let [kws (vec (for [i (range 200)] (keyword (str "long-keyword-name-" i) (str "and-a-long-name-" i))))
