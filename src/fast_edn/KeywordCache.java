@@ -62,7 +62,13 @@ final class KeywordCache {
   }
 
   private static int set(int h) {
-    return (h ^ (h >>> 16)) & SET_MASK;
+    // Murmur3 fmix32 finalizer: scatters poly31 hashes of similar keywords (e.g. :col-0001, :col-0002)
+    h ^= h >>> 16;
+    h *= 0x85ebca6b;
+    h ^= h >>> 13;
+    h *= 0xc2b2ae35;
+    h ^= h >>> 16;
+    return h & SET_MASK;
   }
 
   /** The cached Keyword for the token buf[start, end), or null. */
