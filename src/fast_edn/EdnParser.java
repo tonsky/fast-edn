@@ -691,7 +691,7 @@ public class EdnParser {
     Keyword kw = KeywordCache.get(h, buf, start, end);
     if (kw == null) {
       kw = finalizeKeywordUncached(buf, start, slash, end); // throws on invalid tokens, so they are never cached
-      KeywordCache.put(h, kw);
+      KeywordCache.put(h, kw, buf, start, end);
     }
     return kw;
   }

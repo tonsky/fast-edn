@@ -8,18 +8,16 @@ import java.util.Arrays;
  * new String + new Symbol + Keyword.intern (a ConcurrentHashMap lookup).
  *
  * <p>One table per JVM, shared by all parsers. 2-way set associative: a token's hash selects a set of two
- * slots; slot 1 holds the newer keyword, slot 2 the older one. A slot holds
- * <ul>
- *   <li>null (empty),</li>
- *   <li>a bare Keyword: seen once; storing it allocates nothing,</li>
- *   <li>an Entry (char[] copy + Keyword): seen again; fastest to compare.</li>
- * </ul>
+ * slots; slot 1 holds the newer keyword, slot 2 the older one. A slot is empty or holds an Entry.
+ *
+ * <p>A keyword is stored the second time it misses. The first miss only writes its hash into {@link #seen},
+ * so keywords that never repeat allocate nothing and evict nothing.
  *
  * <p>Only keywords that the parser produced from exactly these chars are stored, and invalid tokens throw
  * before they are stored, so a hit needs no validation.
  *
- * <p>No locks: stored objects are immutable with final fields, so a racing reader sees an old, a new or no
- * object in a slot, and a hit always compares the full token. A race costs at most a miss.
+ * <p>No locks: an Entry is immutable with final fields, so a racing reader sees an old, a new or no Entry in
+ * a slot, and a hit always compares the full token. A race costs at most a miss.
  */
 final class KeywordCache {
   private KeywordCache() {}
@@ -27,21 +25,18 @@ final class KeywordCache {
   private static final int SLOTS    = 4096;      // power of 2, 2 slots per set
   private static final int SET_MASK = SLOTS - 2; // clears bit 0: index of slot 1 of a set (always even)
 
-  /** slot -> null, Keyword or Entry */
-  private static final Object[] slots = new Object[SLOTS];
+  private static final Entry[] slots = new Entry[SLOTS];
 
-  /**
-   * slot -> hash of the stored token. Lets a lookup skip a slot with one int compare instead of following
-   * Keyword -> Symbol -> String (CPU cache misses for rarely used keywords). Written separately from
-   * {@link #slots}, so the two can be out of step under races; the full compare still decides.
-   */
-  private static final int[] hashes = new int[SLOTS];
+  /** Hashes of tokens that missed recently, 2 per set, newest first. A hint: races only delay or hasten a store. */
+  private static final int[] seen = new int[SLOTS];
 
   private static final class Entry {
+    final int     hash;
     final char[]  chars;
     final Keyword keyword;
 
-    Entry(char[] chars, Keyword keyword) {
+    Entry(int hash, char[] chars, Keyword keyword) {
+      this.hash    = hash;
       this.chars   = chars;
       this.keyword = keyword;
     }
@@ -74,40 +69,27 @@ final class KeywordCache {
   /** The cached Keyword for the token buf[start, end), or null. */
   static Keyword get(int h, char[] buf, int start, int end) {
     int slot1 = set(h);
-    Keyword kw = lookup(slot1, h, buf, start, end);
-    if (kw != null) {
-      return kw;
+    Entry e = slots[slot1];
+    if (e != null && e.hash == h && charsMatch(e.chars, buf, start, end - start)) {
+      return e.keyword;
     }
-    return lookup(slot1 + 1, h, buf, start, end);
-  }
-
-  /** Stores kw in slot 1 of its set; the previous slot 1 moves to slot 2, the previous slot 2 is dropped. */
-  static void put(int h, Keyword kw) {
-    int slot1 = set(h);
-    slots[slot1 + 1]  = slots[slot1];
-    hashes[slot1 + 1] = hashes[slot1];
-    slots[slot1]      = kw;
-    hashes[slot1]     = h;
-  }
-
-  /** The Keyword in this slot if it matches the token, else null. A matching bare Keyword is upgraded to an Entry. */
-  private static Keyword lookup(int slot, int h, char[] buf, int start, int end) {
-    if (hashes[slot] != h) {
-      return null;
-    }
-    Object o = slots[slot];
-    if (o instanceof Entry) {
-      Entry e = (Entry) o;
-      return charsMatch(e.chars, buf, start, end - start) ? e.keyword : null;
-    }
-    if (o != null) {
-      Keyword kw = (Keyword) o;
-      if (keywordMatches(kw, buf, start, end - start)) {
-        slots[slot] = new Entry(Arrays.copyOfRange(buf, start, end), kw);
-        return kw;
-      }
+    e = slots[slot1 + 1];
+    if (e != null && e.hash == h && charsMatch(e.chars, buf, start, end - start)) {
+      return e.keyword;
     }
     return null;
+  }
+
+  /** Called on a miss. First miss of a token: remembers its hash. Second: stores it in slot 1, slot 1 moves to slot 2. */
+  static void put(int h, Keyword kw, char[] buf, int start, int end) {
+    int slot1 = set(h);
+    if (seen[slot1] != h && seen[slot1 + 1] != h) {
+      seen[slot1 + 1] = seen[slot1];
+      seen[slot1]     = h;
+      return;
+    }
+    slots[slot1 + 1] = slots[slot1];
+    slots[slot1]     = new Entry(h, Arrays.copyOfRange(buf, start, end), kw);
   }
 
   private static boolean charsMatch(char[] chars, char[] buf, int start, int len) {
@@ -116,41 +98,6 @@ final class KeywordCache {
     }
     for (int i = 0; i < len; ++i) {
       if (chars[i] != buf[start + i]) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  /**
-   * Compares a bare Keyword with the token. The parser splits a token at its first '/', so the token is
-   * exactly ns + "/" + name, or name without a namespace (":ns//" is ns "ns", name "/").
-   */
-  private static boolean keywordMatches(Keyword kw, char[] buf, int start, int len) {
-    String ns   = kw.sym.getNamespace();
-    String name = kw.sym.getName();
-    int pos = start;
-    if (ns != null) {
-      int nsLen = ns.length();
-      if (nsLen + 1 + name.length() != len) {
-        return false;
-      }
-      for (int i = 0; i < nsLen; ++i) {
-        if (ns.charAt(i) != buf[pos + i]) {
-          return false;
-        }
-      }
-      pos += nsLen;
-      if (buf[pos] != '/') {
-        return false;
-      }
-      pos += 1;
-    } else if (name.length() != len) {
-      return false;
-    }
-    int nameLen = name.length();
-    for (int i = 0; i < nameLen; ++i) {
-      if (name.charAt(i) != buf[pos + i]) {
         return false;
       }
     }

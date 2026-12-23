@@ -408,18 +408,19 @@
         ":ab"         nil  "ab")))
 
   (testing "invalid keywords throw even when similar valid ones are cached"
-    (edn/read-string "[:a :ns/a]")
+    (dotimes [_ 3]
+      (edn/read-string "[:a :ns/a]"))
     (are [s] (thrown? Exception (edn/read-string s))
       ":"
       ":ns/"
       "::a"
       "[:a :a/]"))
 
-  (testing "many distinct keywords (evictions), read twice, stay correct and identical"
+  (testing "many distinct keywords (evictions), read repeatedly, stay correct and identical"
     (let [kws (vec (for [i (range 20000)]
                      (if (even? i) (keyword (str "k" i)) (keyword (str "ns" (mod i 7)) (str "n" i)))))
           s   (pr-str kws)]
-      (dotimes [_ 2]
+      (dotimes [_ 3]
         (let [res (edn/read-string s)]
           (is (= kws res))
           (is (every? true? (map identical? kws res)))))))
@@ -438,7 +439,7 @@
   (testing "keywords crossing buffer boundaries"
     (let [kws (vec (for [i (range 200)] (keyword (str "long-keyword-name-" i) (str "and-a-long-name-" i))))
           s   (pr-str kws)]
-      (dotimes [_ 2]
+      (dotimes [_ 3]
         (is (= kws (edn/read-once {:buffer 10} (java.io.StringReader. s)))))))
 
   (testing "numbered keywords (differ only at the end), more than fit in one set, read in rotation"
