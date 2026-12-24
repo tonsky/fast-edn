@@ -1,3 +1,7 @@
+### WIP
+
+- Cache recently read keywords, at the cost of holding the last 4096 seen keywords in memory. Opt out with `{:keyword-cache false}` #33 #34 via @aadrian
+
 ### 1.2.0 - July 7, 2026
 
 Fixed number parsing edge cases:

@@ -149,6 +149,12 @@ In Fast EDN:
     (repeatedly #(fast-edn.core/read-next p))))
 ```
 
+Fast EDN caches recently read keywords, at the cost of holding the last 4096 seen keywords in memory. To turn it off:
+
+```clojure
+(edn/read-string {:keyword-cache false} "{:a 1}")
+```
+
 ## Compatibility
 
 Fast EDN would read almost 100% of what clojure.edn would. Exceptions to that rule are edge cases:
